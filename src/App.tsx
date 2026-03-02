@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { GoogleGenAI } from '@google/genai';
-import { Code, FileJson, Play, Download, Copy, RefreshCw, AlertCircle, Eye } from 'lucide-react';
+import { Code, FileJson, Play, Download, Copy, RefreshCw, AlertCircle, Eye, Zap, Brain } from 'lucide-react';
 
 export default function App() {
   const [htmlInput, setHtmlInput] = useState<string>('');
@@ -9,6 +9,7 @@ export default function App() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'code' | 'preview'>('preview');
+  const [selectedModel, setSelectedModel] = useState<string>('gemini-3-flash-preview');
 
   const handleGenerate = async () => {
     if (!htmlInput.trim() || !jsonInput.trim()) {
@@ -18,6 +19,8 @@ export default function App() {
 
     setIsLoading(true);
     setError(null);
+    setGeneratedHtml('');
+    setActiveTab('code'); // Show code tab during streaming so user sees progress
 
     try {
       const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
@@ -42,24 +45,30 @@ Conteúdo JSON:
 ${jsonInput}
 `;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.1-pro-preview',
+      const responseStream = await ai.models.generateContentStream({
+        model: selectedModel,
         contents: prompt,
         config: {
           temperature: 0.2,
         }
       });
 
-      let result = response.text || '';
-      // Remove markdown formatting if the model still includes it
-      if (result.startsWith('\`\`\`html')) {
-        result = result.replace(/^\`\`\`html\n?/, '').replace(/\n?\`\`\`$/, '');
-      } else if (result.startsWith('\`\`\`')) {
-        result = result.replace(/^\`\`\`\n?/, '').replace(/\n?\`\`\`$/, '');
+      let fullText = '';
+      for await (const chunk of responseStream) {
+        fullText += chunk.text;
+        setGeneratedHtml(fullText);
       }
 
-      setGeneratedHtml(result.trim());
-      setActiveTab('preview');
+      // Remove markdown formatting if the model still includes it after streaming finishes
+      let cleanResult = fullText.trim();
+      if (cleanResult.startsWith('\`\`\`html')) {
+        cleanResult = cleanResult.replace(/^\`\`\`html\n?/, '').replace(/\n?\`\`\`$/, '');
+      } else if (cleanResult.startsWith('\`\`\`')) {
+        cleanResult = cleanResult.replace(/^\`\`\`\n?/, '').replace(/\n?\`\`\`$/, '');
+      }
+
+      setGeneratedHtml(cleanResult.trim());
+      setActiveTab('preview'); // Switch back to preview when done
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Ocorreu um erro ao gerar o HTML.');
@@ -108,18 +117,38 @@ ${jsonInput}
           </h1>
           <p className="text-sm text-zinc-500 mt-1">Injete conteúdo JSON em templates HTML e adicione interatividade.</p>
         </div>
-        <button
-          onClick={handleGenerate}
-          disabled={isLoading}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg font-medium flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isLoading ? (
-            <RefreshCw className="w-5 h-5 animate-spin" />
-          ) : (
-            <Play className="w-5 h-5" />
-          )}
-          {isLoading ? 'Gerando...' : 'Gerar HTML'}
-        </button>
+        <div className="flex items-center gap-4">
+          <div className="flex items-center bg-zinc-100 p-1 rounded-lg border border-zinc-200">
+            <button
+              onClick={() => setSelectedModel('gemini-3-flash-preview')}
+              className={`px-3 py-1.5 text-sm font-medium rounded-md flex items-center gap-2 transition-colors ${selectedModel === 'gemini-3-flash-preview' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-700'}`}
+              title="Mais rápido, ideal para a maioria das tarefas"
+            >
+              <Zap className="w-4 h-4 text-amber-500" />
+              Rápido
+            </button>
+            <button
+              onClick={() => setSelectedModel('gemini-3.1-pro-preview')}
+              className={`px-3 py-1.5 text-sm font-medium rounded-md flex items-center gap-2 transition-colors ${selectedModel === 'gemini-3.1-pro-preview' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-700'}`}
+              title="Mais inteligente, ideal para lógicas complexas"
+            >
+              <Brain className="w-4 h-4 text-indigo-500" />
+              Complexo
+            </button>
+          </div>
+          <button
+            onClick={handleGenerate}
+            disabled={isLoading}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg font-medium flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isLoading ? (
+              <RefreshCw className="w-5 h-5 animate-spin" />
+            ) : (
+              <Play className="w-5 h-5" />
+            )}
+            {isLoading ? 'Gerando...' : 'Gerar HTML'}
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 p-6 grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-[1600px] mx-auto w-full">
@@ -234,11 +263,10 @@ ${jsonInput}
               </div>
             )}
 
-            {isLoading && (
+            {isLoading && !generatedHtml && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 backdrop-blur-sm z-20">
                 <RefreshCw className="w-10 h-10 text-indigo-600 animate-spin mb-4" />
-                <p className="text-zinc-600 font-medium">Analisando estrutura e gerando interatividade...</p>
-                <p className="text-sm text-zinc-400 mt-2">Isso pode levar alguns segundos.</p>
+                <p className="text-zinc-600 font-medium">Iniciando geração...</p>
               </div>
             )}
 
@@ -251,13 +279,21 @@ ${jsonInput}
               />
             )}
 
-            {generatedHtml && activeTab === 'preview' && (
+            {generatedHtml && activeTab === 'preview' && !isLoading && (
               <iframe
                 srcDoc={generatedHtml}
                 title="Preview"
                 className="absolute inset-0 w-full h-full bg-white border-none"
                 sandbox="allow-scripts allow-same-origin"
               />
+            )}
+            
+            {generatedHtml && activeTab === 'preview' && isLoading && (
+               <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 backdrop-blur-sm z-20">
+                 <RefreshCw className="w-10 h-10 text-indigo-600 animate-spin mb-4" />
+                 <p className="text-zinc-600 font-medium">Gerando código...</p>
+                 <p className="text-sm text-zinc-500 mt-2">Acompanhe na aba "Código Fonte"</p>
+               </div>
             )}
           </div>
         </div>
