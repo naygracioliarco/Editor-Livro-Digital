@@ -1,0 +1,5 @@
+{
+  "name": "HTML Content Injector & Interactivity Generator",
+  "description": "A tool that takes a reference HTML file and a JSON content file, merges them, and generates a single interactive HTML file with embedded CSS and JS.",
+  "requestFramePermissions": []
+}
